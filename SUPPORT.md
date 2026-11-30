@@ -42,11 +42,18 @@ digest；B 的 32 字节头含 `SHA1(body || K8)`，改 body 需要对应机型�
 重算摘要（D3400 的 K8 已恢复为 `AF08FBDBB582B587`；D5600 的 K8 已恢复为
 `6FA0738BE53A7DE7`；重算不等于相机验签通过）。
 
-电影时长表补丁在 [`time_limits/`](time_limits/README.md)：D750 1.15 和
-D7200 1.04 可把 30 项 ms 表改成 59:59；D7200 另有 `d7200_hq64_50p.json`
-（60p/50p HQ 都到 64/60），50p 镜像只做了容器级验证。**时长表不解除约 4 GB
-单文件上限**，也不修复相机回放依赖的 `NCDT`；已知问题见
+项目现在有两条主线：码率/菜单标签见 [docs/BITRATE.md](docs/BITRATE.md)，
+时长表/卡容量见 [docs/TIME_LIMITS.md](docs/TIME_LIMITS.md)。D750 1.15 和
+D7200 1.04 的 30 项 ms 表可改成 59:59；D7200 另有
+`d7200_hq64_50p.json`（60p/50p HQ 都到 64/60，50p 仅容器级验证）。**时长表
+不解除约 4 GB 单文件上限**，也不修复相机回放依赖的 `NCDT`；已知问题见
 [KNOWN_ISSUES.md](KNOWN_ISSUES.md)。
+
+| 机型 | 时长表偏移 | 状态 |
+| --- | ---: | --- |
+| D750 1.15 | `0x2F2104` | ✅ 已映射，容器级验证 |
+| D7200 1.04 | `0x2DDD98` | ✅ 已映射，容器级验证 |
+| 其他 E4 | — | 🟨 需用 `scan_time_tables.py` 扫描 |
 
 ### 不在范围
 
@@ -107,12 +114,19 @@ the model's K8 to recompute the digest (D3400's K8 is `AF08FBDBB582B587`;
 D5600's is `6FA0738BE53A7DE7`; a matching digest still does not prove camera
 acceptance).
 
-Movie time-limit patches live in [`time_limits/`](time_limits/README.md): D750
-1.15 and D7200 1.04 can set the 30-entry ms table to 59:59; D7200 also has
-`d7200_hq64_50p.json` (60p/50p HQ both 64/60), with the 50p image
-container-verified only. The table does **not** lift the ~4 GB per-file cap or
-fix the camera's `NCDT` playback requirement; see
-[KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+The project now has two feature lines: bitrate/menu labels in
+[docs/BITRATE.en.md](docs/BITRATE.en.md), time limits/card duration in
+[docs/TIME_LIMITS.en.md](docs/TIME_LIMITS.en.md). D750 1.15 and D7200 1.04 can
+set their 30-entry ms table to 59:59; D7200 also has
+`d7200_hq64_50p.json` (60p/50p HQ both 64/60; 50p container-verified only).
+The table does **not** lift the ~4 GB per-file cap or fix the camera's `NCDT`
+playback requirement; see [KNOWN_ISSUES.en.md](KNOWN_ISSUES.en.md).
+
+| Model | Time-table offset | Status |
+| --- | ---: | --- |
+| D750 1.15 | `0x2F2104` | ✅ mapped, container-verified |
+| D7200 1.04 | `0x2DDD98` | ✅ mapped, container-verified |
+| other E4 | — | 🟨 scan with `scan_time_tables.py` |
 
 ### Out of scope
 

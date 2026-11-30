@@ -1,5 +1,7 @@
 # Known issues / 已知问题
 
+[English](KNOWN_ISSUES.en.md) · [返回 README](README.md) · [教程](docs/TUTORIAL.md)
+
 本文分三类，避免把“设计限制/兼容性”误写成 bug：
 
 - **Bug**：应该正常工作却没有，属于相机/固件缺陷；

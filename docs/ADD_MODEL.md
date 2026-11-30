@@ -1,114 +1,115 @@
-# Adding a model (D3500 and others)
+# Adding a model / 新增机型
 
-> The D3400 profile is already included (`profiles/d3400_hq64.json`); it uses
-> the combined "Movie frame size/quality" labels and packaging B.  This page is
-> the generic recipe for a model that is not in `profiles/` yet.
+[中文](#中文) · [English](#english)
 
-The patcher is model-agnostic; a model is just a JSON profile.  The scanner
-finds the two things a profile needs: the movie-mode table and the UTF-16 menu
-labels.
+## 中文
 
-## 1. Get a decrypted main module
+### 1. 准备解密模块
 
-Decrypt the update image with `tools/decrypt_dslr2.py`, then pick the large
-`b*.bin` from `*.dec.modules/`:
+用 `tools/decrypt_dslr2.py` 解密该机型的原厂完整镜像，得到
+`*.dec.modules/<模块>.bin`。先确认模块大小/哈希和机型/版本一致。
 
-| Model | Main module (typical) |
-| --- | --- |
-| D7200 | `b1230_104.bin` |
-| D750 | `b1010_115a.bin` |
-| D810 | `b920_114.bin` |
-| D3500 | `b1xxx_yyy.bin` (check the decrypted directory) |
+### 2. 码率：扫描电影表
 
-## 2. Run the scanner
-
-```bash
-python scan_movie_modes.py --module b1xxx_yyy.bin --model D3500
+```powershell
+python scan_movie_modes.py --module b1230_104.bin --model D7200
 ```
 
-It prints:
+确认 22 项 × `0x1C` 表的基址、1080p60 HQ 表项、EN/ZH 标签偏移/长度。
+可以 `--emit-profile profiles/<model>_hq64.json` 生成 profile 骨架，再手工核对
+`expect` 值。
 
-- ranked movie-table candidates with base offset, size set, and first entries;
-- UTF-16 offsets for `Frame size/frame rate`, `Movie quality`,
-  `1920x1080; 60p` and `1920x1080;60p`.
+### 3. 时长表：扫描 30 项 ms 表
 
-For D7200/D750/D810/D3400 the top candidate is the real table; the runner-up is
-usually the same table shifted by one entry.  Confirm by checking that the
-first entry is `1920x1080`, `60000/1001`, `42000000/35000000`, flag `1`, and
-that the 22 entries include 720p and 640×424.
-
-## 3. Emit a skeleton
-
-```bash
-python scan_movie_modes.py --module b1xxx_yyy.bin --model D3500 \
-  --emit-profile profiles/d3500_hq64.json
+```powershell
+python time_limits\scan_time_tables.py --module b1230_104.bin
 ```
 
-Review the output before using it:
+找 30 项、值在 {600000, 1200000, 1799000, ...} 的连续 u32 表；确认表后哨兵，
+复制 `time_limits/profiles/d7200_0104_time59.json`，填该机型的 `expected`。
 
-- `table.offset` must be the candidate whose entry 1 matches the stock
-  1080p60 HQ row;
-- `table.fields` is the shared 0x1C-byte layout
-  (`wh, tb_num, tb_den, fps, rate_a, rate_b, flag`);
-- the scanner picks the first `1920x1080; 60p` (English) and
-  `1920x1080;60p` (Chinese) anchors.  Confirm they are the menu labels, not a
-  help string: the context should be followed by `1920x1080; 50p` and then
-  `Destination`/`目标位置`.
+### 4. 写 profile 的硬约束
 
-## 4. Fill the profile
+- 码率：只改 `rate_a/rate_b`；1080p cap `70,780,800`，720p `47,187,200`，
+  640×424 `27,787,904`；不要越 cap。
+- 标签：UTF-16 同长度；先确认字体有字形（如 `Hq`）。
+- 时长：30 项 u32 ms；只改表内，表外 0。
+- 不新增菜单项/分辨率/编码；4K/1080i60/10-bit 不在范围。
 
-```json
-{
-  "name": "d3500-hq64",
-  "model": "D3500",
-  "table": {"offset": "0x...", "stride": 28, "count": 22,
-            "fields": {"wh": 0, "tb_num": 4, "tb_den": 8, "fps": 12,
-                       "rate_a": 16, "rate_b": 20, "flag": 24}},
-  "patches": [
-    {"type": "movie_rate", "entry": 1, "rates": [64000000, 60000000],
-     "expect": {"width": 1920, "height": 1080,
-                "tb_num": 60000, "tb_den": 1001,
-                "rates": [42000000, 35000000], "flag": 1}},
-    {"type": "utf16_label", "offset": "0x...",
-     "expect": "1920x1080; 60p", "value": "1080 60p Hq   "},
-    {"type": "utf16_label", "offset": "0x...",
-     "expect": "1920x1080;60p", "value": "1080 60p Hq  "}
-  ]
-}
+### 5. 校验、补丁、重封包
+
+```powershell
+python nikon_movie_patch.py --module <module>.bin --config profiles\<model>_hq64.json --check
+python nikon_movie_patch.py --module <module>.bin --config profiles\<model>_hq64.json --out <module>.hq64.bin
+python tools\repack_firmware.py --key keys\key_all.json --firmware <stock>.bin `
+  --replace-module <module>=<module>.hq64.bin --keep-tags --out <stock>.hq64.bin
 ```
 
-Rules:
+再解密回读，确认差异只在声明范围；真机先短录 10–20 秒。
 
-- `entry` is 1-based; entry 1 is the 1080p60 HQ row.
-- `rates` are bps; 64/60 Mbps = 64000000/60000000.
-- `expect` must match the stock module exactly.
-- `utf16_label` replacement must be the **same number of UTF-16 code units** as
-  `expect`; pad with spaces.  A longer string would shift the packed language
-  pool.
-- If the menu font lacks a character, use one that exists in stock labels.
-  On D7200, uppercase `Q` rendered as a placeholder; lowercase `q` works
-  (`Hq`).
+### 6. 扫描器不能决定的东西
 
-## 5. Check, patch, repack
+- 编码器是否有该模式/分辨率（表里有记录不等于编码器支持）；
+- 菜单描述符/枚举/持久化；
+- 4 GB/NCDT/4K 等代码/硬件级问题；
+- 哪个标签字形存在。
 
-```bash
-python nikon_movie_patch.py --module b1xxx_yyy.bin \
-  --config profiles/d3500_hq64.json --check
+这些需要真机/进一步逆向，不能靠扫描器猜。
 
-python nikon_movie_patch.py --module b1xxx_yyy.bin \
-  --config profiles/d3500_hq64.json \
-  --out b1xxx_yyy.hq64.bin --json d3500_hq64.json
+## English
+
+### 1. Get a decrypted module
+
+Use `tools/decrypt_dslr2.py` on the model's stock full image to get
+`*.dec.modules/<module>.bin`. Confirm the module size/hash matches the
+model/version first.
+
+### 2. Bitrate: scan the movie table
+
+```powershell
+python scan_movie_modes.py --module b1230_104.bin --model D7200
 ```
 
-Then repack with `tools/repack_firmware.py` and verify by decrypting the output.
+Confirm the 22 × `0x1C` table base, the 1080p60 HQ entry and the EN/ZH label
+offsets/lengths. `--emit-profile profiles/<model>_hq64.json` writes a skeleton;
+review the `expect` values manually.
 
-## 6. What the scanner cannot decide
+### 3. Time limits: scan the 30-entry ms table
 
-- Whether the camera accepts the image.
-- Whether 64 Mbps is within the encoder/thermal/card limits for that body.
-- Whether the menu font has the glyphs you choose.
-- Whether the model's wrapper is packaging A or B (check `repack_firmware.py`
-  output; packaging B needs that model's K8, or a stale-header decision for
-  tests only. D3400's K8 is known; other models need the 65,536-entry search).
+```powershell
+python time_limits\scan_time_tables.py --module b1230_104.bin
+```
 
-Always keep the stock update file for recovery.
+Find the contiguous 30-entry u32 table with values in
+{600000, 1200000, 1799000, ...}; confirm the end marker; copy
+`time_limits/profiles/d7200_0104_time59.json` and fill the model's `expected`.
+
+### 4. Hard constraints for a profile
+
+- Bitrate: only `rate_a/rate_b`; 1080p cap `70,780,800`, 720p `47,187,200`,
+  640×424 `27,787,904`; never exceed the cap.
+- Labels: same UTF-16 length; confirm the font has the glyph (e.g. `Hq`).
+- Time limits: 30 u32 ms values; only the table, nothing outside.
+- No new menu items/resolutions/codecs; 4K/1080i60/10-bit are out of scope.
+
+### 5. Check, patch, repack
+
+```powershell
+python nikon_movie_patch.py --module <module>.bin --config profiles\<model>_hq64.json --check
+python nikon_movie_patch.py --module <module>.bin --config profiles\<model>_hq64.json --out <module>.hq64.bin
+python tools\repack_firmware.py --key keys\key_all.json --firmware <stock>.bin `
+  --replace-module <module>=<module>.hq64.bin --keep-tags --out <stock>.hq64.bin
+```
+
+Decrypt the output again and confirm differences are only in the declared
+ranges; record 10–20 seconds on hardware first.
+
+### 6. What the scanner cannot decide
+
+- Whether the encoder has that mode/resolution (a table record does not prove
+  encoder support);
+- menu descriptors/enums/persistence;
+- code/hardware issues such as 4 GB/`NCDT`/4K;
+- which label glyphs exist.
+
+These need hardware testing or further reversing; do not guess.
